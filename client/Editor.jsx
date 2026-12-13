@@ -83,8 +83,12 @@ export default function Editor({ job, onClose, onChange }) {
         </label>
         {error && <p role="alert">{error}</p>}
         <div className="row">
+          <button className="primary" disabled={busy}>
+            {busy ? "Saving…" : "Save application"}
+          </button>
           {job._id && (
             <button
+              style={{ order: -1 }}
               className="danger"
               disabled={busy}
               formNoValidate
@@ -94,9 +98,6 @@ export default function Editor({ job, onClose, onChange }) {
               Delete
             </button>
           )}
-          <button className="primary" disabled={busy}>
-            {busy ? "Saving…" : "Save application"}
-          </button>
         </div>
       </form>
     </dialog>

@@ -29,6 +29,11 @@ await fixture(async (url, jobs) => {
         fullPage: true,
       });
     }
+    const sort = page.getByLabel("Sort by");
+    await sort.selectOption("Company");
+    await page.locator(".item").first().getByText("Airbnb").waitFor();
+    await sort.selectOption("Follow-up");
+    await page.locator(".item").first().getByText("Spotify").waitFor();
     await button("Add application").click();
     await page.locator("[name=company]").fill("Orbit");
     await page.locator("[name=role]").fill("  ");
@@ -38,7 +43,7 @@ await fixture(async (url, jobs) => {
     await button("Save application").click();
     await row.click();
     await page.locator("[name=stage]").selectOption("Offer");
-    await button("Save application").click();
+    await page.locator("[name=role]").press("Enter");
     await row.getByText("Offer").waitFor();
     await page.reload();
     await button(/^Offer/).click();
