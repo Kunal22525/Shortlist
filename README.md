@@ -1,0 +1,80 @@
+# Shortlist
+
+A personal job application tracker for people who need to remember where they applied, what happened next and when to follow up.
+
+![Shortlist dashboard with eight fictional applications](docs/view-1360.png)
+
+[View the mobile layout](docs/view-390.png)
+
+## Try it locally
+
+Install Node.js 24 with npm. From the project root run
+
+```sh
+npm ci
+npm run demo
+```
+
+Open [Shortlist](http://127.0.0.1:3000) once the server prints its address. Demo mode builds the React app and starts a temporary MongoDB instance with eight sample records. The first run downloads a MongoDB binary, roughly 882 MB on the tested Windows machine. Stop with Ctrl+C. Each new demo starts fresh.
+
+1. Select **Add application**, enter a company and role, and save.
+2. Open the row, switch the stage to **Interview**, add a follow-up date and notes, and press Save.
+3. Select the Interview card to filter. Select it again to clear. Search across company, role and location.
+4. Sort by follow-up to see overdue items first and undated records last. Open a row and confirm Delete to remove it.
+
+## Keep your data
+
+Start a local MongoDB server or set `MONGODB_URI` in a private `.env` file to a connection string that includes a database name. These are the defaults.
+
+```env
+MONGODB_URI=mongodb://127.0.0.1:27017/shortlist
+PORT=3000
+```
+
+```sh
+npm run build
+npm start
+```
+
+The app starts empty on a new database. Rebuild after client changes and restart Node after server changes. Demo mode always uses its own database.
+
+## Architecture and API
+
+React 19 renders the dashboard and native dialog in `client/`. Vite builds static assets into `dist/`. Express 5 serves them and the JSON API on one loopback port. Node connects through the official MongoDB driver in `server/start.js` and passes the jobs collection to `createApp`. This allows tests to exercise the same handlers with an isolated database.
+
+| Request | Success |
+| --- | --- |
+| GET /api/jobs | 200 with newest ObjectIds first |
+| POST /api/jobs | 201 with the new document |
+| PUT /api/jobs/:id | 200 with the updated document |
+| DELETE /api/jobs/:id | 204 without a body |
+
+POST and PUT accept a complete job. For example
+
+```json
+{"company":"Orbit","role":"Engineer","stage":"Applied","date":"2028-02-29","location":"Remote","notes":"Contact recruiter"}
+```
+
+Company and role must contain text. Stage must be Saved, Applied, Interview, Offer or Closed. Use an empty string for no date. Calendar dates stay as YYYY-MM-DD strings to avoid shifting days between time zones. Location and notes default to empty strings. Shared validation in `shared.js` checks lengths and dates. The server selects allowed fields before writing. Errors use an `error` message with HTTP 400, 404, 413, 422 or 503.
+
+## Verification
+
+- `npm test` runs Node HTTP tests against a temporary MongoDB process. They cover CRUD, invalid input, malformed JSON, missing records and direct database assertions.
+- `npm run browser` builds the app and runs Playwright with installed Google Chrome. It checks both viewport widths, sorting, whitespace validation, creation, Enter-to-save, stage filtering, search and deletion across reloads. It regenerates both screenshots.
+- Both suites passed locally on Windows with Node 24.11. A separate restart check retrieved the same document after restarting Express against the same MongoDB instance.
+
+## AI development experience
+
+Codex assisted with implementation and tests. The [Code0 VS Code extension](https://marketplace.visualstudio.com/items?itemName=frigga.code0) version 2.3.2 was installed in an isolated profile. Its bundled local indexer ran directly against Git commits. The checks below used its dependency catalog. No authenticated Code0 AI chat or model-generated Code0 suggestions were used.
+
+| Activity | Code0 finding | Independent verification and outcome |
+| --- | --- | --- |
+| API review (60086fb) | Three internal dependencies resolved, but the catalog reported zero routes. | Reviewed the handlers and exercised all four HTTP methods. The dynamic route variable was present in the source despite the empty route catalog. |
+| Client integration (16d9feb) | The catalog linked both React components and the Express app to shared.js, and both components to the API client. | Built with Vite and tested whitespace rejection in Chrome and directly through HTTP. Both paths rejected blank roles. |
+| Test isolation (441da17) | Both test scripts imported the fixture, which imported server/app.js independently of server/start.js. | Checked the fixture's temporary URI and verified inserts and deletes directly against its collection. No configured personal database is needed. |
+| Keyboard regression (21cd243) | The incremental index parsed two changed files and reused thirteen, with no unresolved imports. | Checked the button order and tested Enter in an existing role field. The edited stage persisted through reload and deletion still required confirmation. |
+
+## Limitations
+
+This is a local single-user tool without authentication. Keep it on loopback. Filtering and sorting run in the browser on the full collection. Concurrent edits use the last saved value. Overdue markers appear in the dashboard only. There are no email reminders.
+
