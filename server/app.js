@@ -1,12 +1,27 @@
 import express from "express";
 import { ObjectId } from "mongodb";
+import { fileURLToPath } from "node:url";
 import { limits, validate } from "../shared.js";
 
 export function createApp(jobs) {
   const app = express();
+  const dist = fileURLToPath(new URL("../dist/", import.meta.url));
   app.use(express.json({ limit: "32kb" }));
-  app.use(express.static("dist"));
+  app.use(express.static(dist));
   const route = "/api/jobs";
+  function conflict(res) {
+    return res.status(409).json({
+      error: "This application changed in another tab. Reload before editing.",
+    });
+  }
+  function isDatabaseConnectivityError(error) {
+    return [
+      "MongoNetworkError",
+      "MongoNetworkTimeoutError",
+      "MongoServerSelectionError",
+      "MongoTopologyClosedError",
+    ].includes(error?.name);
+  }
   app.param("id", (req, res, next, id) => {
     if (!ObjectId.isValid(id))
       return res.status(400).json({ error: "Invalid job ID." });
@@ -34,18 +49,11 @@ export function createApp(jobs) {
   app.put(route + "/:id", parseJob, async (req, res, next) => {
     const previous = await jobs.findOne(req.filter);
     if (!previous) return next();
-    const conflict = () =>
-      res
-        .status(409)
-        .json({
-          error:
-            "This application changed in another tab. Reload before editing.",
-        });
     if (
       req.body.version !== undefined &&
       req.body.version !== (previous.version ?? 0)
     )
-      return conflict();
+      return conflict(res);
     const update = { $set: req.job, $inc: { version: 1 } };
     if (previous.stage !== req.job.stage)
       update.$push = { history: { stage: req.job.stage, at: new Date() } };
@@ -54,11 +62,28 @@ export function createApp(jobs) {
       update,
       { returnDocument: "after" },
     );
-    if (!job) return conflict();
+    if (!job) return conflict(res);
     res.json(job);
   });
   app.delete(route + "/:id", async (req, res, next) => {
-    if (!(await jobs.deleteOne(req.filter)).deletedCount) return next();
+    const version = req.body?.version;
+    if (!Number.isInteger(version) || version < 0)
+      return res
+        .status(422)
+        .json({ error: "A valid non-negative integer version is required." });
+
+    const previous = await jobs.findOne(req.filter);
+    if (!previous) return next();
+    if (version !== (previous.version ?? 0)) return conflict(res);
+
+    const result = await jobs.deleteOne({
+      ...req.filter,
+      version: previous.version ?? { $exists: false },
+    });
+    if (!result.deletedCount) {
+      if (await jobs.findOne(req.filter)) return conflict(res);
+      return next();
+    }
     res.sendStatus(204);
   });
   app.use((req, res) =>
@@ -69,8 +94,31 @@ export function createApp(jobs) {
       return res
         .status(err.status)
         .json({ error: "Invalid or oversized JSON." });
-    console.error(err.name);
-    res.status(503).json({ error: "Database unavailable. Please try again." });
+    if (isDatabaseConnectivityError(err)) {
+      console.error(
+        "Database connectivity error",
+        JSON.stringify({
+          name: err.name,
+          code: err.code,
+          method: req.method,
+          path: req.path,
+        }),
+      );
+      return res
+        .status(503)
+        .json({ error: "Database unavailable. Please try again." });
+    }
+    console.error(
+      "Unexpected server error",
+      JSON.stringify({
+        name: err?.name || "UnknownError",
+        method: req.method,
+        path: req.path,
+      }),
+    );
+    return res
+      .status(500)
+      .json({ error: "An unexpected error occurred. Please try again." });
   });
   return app;
 }

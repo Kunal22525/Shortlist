@@ -4,37 +4,69 @@ import { createApp } from "./app.js";
 import { sample } from "./sample.js";
 
 const demo = process.argv.includes("--demo");
-const temp = demo
-  ? await (
-      await import("mongodb-memory-server-core")
-    ).MongoMemoryServer.create()
-  : null;
-const client = new MongoClient(
-  temp?.getUri() ||
-    process.env.MONGODB_URI ||
-    "mongodb://127.0.0.1:27017/shortlist",
-  { serverSelectionTimeoutMS: 5000 },
-);
+let temp = null;
+let client;
+let server;
+let closing = false;
+
 try {
+  temp = demo
+    ? await (
+        await import("mongodb-memory-server-core")
+      ).MongoMemoryServer.create()
+    : null;
+  client = new MongoClient(
+    temp?.getUri() ||
+      process.env.MONGODB_URI ||
+      "mongodb://127.0.0.1:27017/shortlist",
+    { serverSelectionTimeoutMS: 5000 },
+  );
   await client.connect();
   const jobs = client.db().collection("jobs");
   if (demo) await jobs.insertMany(sample());
-  const server = createApp(jobs).listen(
+  server = createApp(jobs).listen(
     Number(process.env.PORT || 3000),
     "127.0.0.1",
   );
-  await once(server,"listening");
+  await once(server, "listening");
   console.log("Shortlist at http://127.0.0.1:" + server.address().port);
+
   async function close() {
-    server.close();
-    await client.close();
+    if (closing) return;
+    closing = true;
+    if (server?.listening) {
+      await new Promise((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+      });
+    }
+    await client?.close();
     await temp?.stop();
   }
-  process.once("SIGINT", close);
-  process.once("SIGTERM", close);
+
+  process.once("SIGINT", () => {
+    close().catch((error) =>
+      console.error("Graceful shutdown error", error?.name),
+    );
+  });
+  process.once("SIGTERM", () => {
+    close().catch((error) =>
+      console.error("Graceful shutdown error", error?.name),
+    );
+  });
 } catch (error) {
-  console.error(error.code==="EADDRINUSE"?"Port in use. Set PORT to a free port and retry.":"Unable to start. Check MongoDB and MONGODB_URI.");
-  await client.close();
+  if (error.code === "EADDRINUSE")
+    console.error("Port in use. Set PORT to a free port and retry.");
+  else if (
+    error.name === "MongoNetworkError" ||
+    error.name === "MongoServerSelectionError"
+  )
+    console.error("Unable to connect to MongoDB.");
+  else
+    console.error("Unable to start Shortlist.", error?.name);
+  if (server?.listening) {
+    await new Promise((resolve) => server.close(() => resolve()));
+  }
+  await client?.close();
   await temp?.stop();
   process.exitCode = 1;
 }

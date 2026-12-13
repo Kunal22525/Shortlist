@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fixture } from "./fixture.js";
+import { once } from "node:events";
+import { createApp } from "../server/app.js";
 
 test("Jobs HTTP API", () =>
   fixture(async (url, jobs) => {
@@ -55,9 +57,70 @@ test("Jobs HTTP API", () =>
       ["Applied", "Offer"],
     );
     assert.equal(edited.version, 3);
+
+    await send("DELETE", 409, { version: 2 }, path);
+    const preserved = await jobs.findOne();
+    assert.equal(preserved.stage, "Offer");
+    assert.equal(preserved.version, 3);
+
+    await send("DELETE", 422, {}, path);
+    for (const version of [-1, 1.5, "3", null, true])
+      await send("DELETE", 422, { version }, path);
+    assert.equal(await jobs.countDocuments(), 1);
+
     await send("DELETE", 400, undefined, "/bad");
-    await send("DELETE", 204, undefined, path);
-    await send("DELETE", 404, undefined, path);
+    await send("DELETE", 204, { version: 3 }, path);
+    await send("DELETE", 404, { version: 3 }, path);
     await send("PUT", 404, job, path);
     assert.equal(await jobs.countDocuments(), 0);
+
+    const legacy = await jobs.insertOne({
+      company: "Legacy",
+      role: "Developer",
+      stage: "Saved",
+      date: "",
+    });
+    await send("DELETE", 204, { version: 0 }, "/" + legacy.insertedId);
+    assert.equal(await jobs.countDocuments(), 0);
   }));
+
+test("HTTP 500 and 503 error responses", async () => {
+  for (const [name, expectedStatus, error] of [
+    [
+      "unexpected",
+      500,
+      Object.assign(new Error("private database credential details"), {
+        name: "Error",
+      }),
+    ],
+    [
+      "database",
+      503,
+      Object.assign(new Error("mongodb://user:password@private-host"), {
+        name: "MongoServerSelectionError",
+        code: "ECONNREFUSED",
+      }),
+    ],
+  ]) {
+    const jobs = {
+      find() {
+        throw error;
+      },
+    };
+    const server = createApp(jobs).listen(0, "127.0.0.1");
+    await once(server, "listening");
+    try {
+      const res = await fetch(
+        "http://127.0.0.1:" +
+          server.address().port +
+          "/api/jobs",
+      );
+      assert.equal(res.status, expectedStatus);
+      const body = await res.json();
+      assert.ok(body.error);
+      assert.doesNotMatch(JSON.stringify(body), /password|mongodb:\/\//);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  }
+});

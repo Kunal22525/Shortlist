@@ -19,10 +19,11 @@ export default function Editor({ job, onClose, onChange }) {
     if (!remove && validate(data)) return setError(validate(data));
     setBusy(true);
     try {
+      const payload = remove ? { version: job.version ?? 0 } : data;
       const result = await request(
         remove ? "DELETE" : job._id ? "PUT" : "POST",
         job._id,
-        remove ? undefined : data,
+        payload,
       );
       onChange(result, job._id);
     } catch (e) {
