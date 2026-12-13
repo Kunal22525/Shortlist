@@ -25,6 +25,8 @@ test("Jobs HTTP API", () =>
     await send("POST", 400, "{");
     for (const invalid of [
       { role: " " },
+      { link: "javascript:alert(1)" },
+      { task: "Call", date: "" },
       { company: {} },
       { stage: "Other" },
       { date: "2027-02-29" },
@@ -41,6 +43,18 @@ test("Jobs HTTP API", () =>
     assert.equal((await jobs.findOne()).stage, "Applied");
     await send("PUT", 200, { ...job, stage: "Offer" }, path);
     assert.equal((await jobs.findOne()).stage, "Offer");
+    await send("PUT", 409, { ...job, version: 1 }, path);
+    const edited = await send(
+      "PUT",
+      200,
+      { ...job, stage: "Offer", version: 2, history: [] },
+      path,
+    );
+    assert.deepEqual(
+      edited.history.map((h) => h.stage),
+      ["Applied", "Offer"],
+    );
+    assert.equal(edited.version, 3);
     await send("DELETE", 400, undefined, "/bad");
     await send("DELETE", 204, undefined, path);
     await send("DELETE", 404, undefined, path);

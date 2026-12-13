@@ -12,9 +12,10 @@ export default function Editor({ job, onClose, onChange }) {
   }, []);
   async function submit(event) {
     event.preventDefault();
-    const remove = event.nativeEvent.submitter.value === "delete";
+    const remove = event.nativeEvent.submitter?.value === "delete";
     if (remove && !confirm("Delete this application permanently?")) return;
     const data = Object.fromEntries(new FormData(event.currentTarget));
+    data.version = job.version ?? 0;
     if (!remove && validate(data)) return setError(validate(data));
     setBusy(true);
     try {
@@ -47,18 +48,38 @@ export default function Editor({ job, onClose, onChange }) {
             <X />
           </button>
         </div>
-        {["company", "role", "location"].map((key) => (
-          <label key={key}>
-            {key}
-            {key === "location" ? " (optional)" : ""}
+        <section>
+          {["company", "role"].map((key) => (
+            <label key={key}>
+              {key}
+              <input
+                name={key}
+                required
+                maxLength={limits[key]}
+                defaultValue={job[key]}
+              />
+            </label>
+          ))}
+        </section>
+        <section>
+          <label>
+            Location
             <input
-              name={key}
-              required={key !== "location"}
-              maxLength={limits[key]}
-              defaultValue={job[key]}
+              name="location"
+              maxLength={limits.location}
+              defaultValue={job.location}
             />
           </label>
-        ))}
+          <label>
+            Salary range
+            <input
+              name="salary"
+              placeholder="e.g. ₹18–22 LPA"
+              maxLength={limits.salary}
+              defaultValue={job.salary}
+            />
+          </label>
+        </section>
         <section>
           <label>
             Stage
@@ -74,6 +95,39 @@ export default function Editor({ job, onClose, onChange }) {
           </label>
         </section>
         <label>
+          Next action
+          <input
+            name="task"
+            placeholder="Send a thank-you note"
+            maxLength={limits.task}
+            defaultValue={job.task}
+          />
+        </label>
+        <label>
+          Contact
+          <input
+            name="contact"
+            placeholder="Recruiter name or email"
+            maxLength={limits.contact}
+            defaultValue={job.contact}
+          />
+        </label>
+        <label>
+          Job posting
+          <input
+            name="link"
+            type="url"
+            placeholder="https://"
+            maxLength={limits.link}
+            defaultValue={job.link}
+          />
+        </label>
+        {job.link && /^https?:\/\//i.test(job.link) && (
+          <a href={job.link} target="_blank" rel="noreferrer">
+            Open saved posting ↗
+          </a>
+        )}
+        <label>
           Notes
           <textarea
             name="notes"
@@ -81,6 +135,16 @@ export default function Editor({ job, onClose, onChange }) {
             defaultValue={job.notes}
           />
         </label>
+        {job.history?.length > 0 && (
+          <details>
+            <summary>Stage history ({job.history.length})</summary>
+            {[...job.history].reverse().map((h, i) => (
+              <p key={i}>
+                {h.stage} · {new Date(h.at).toLocaleString()}
+              </p>
+            ))}
+          </details>
+        )}
         {error && <p role="alert">{error}</p>}
         <div className="row">
           <button className="primary" disabled={busy}>

@@ -1,50 +1,56 @@
 import React, { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  Layers,
   Plus,
   Search,
-  Bookmark,
-  Send,
-  MessagesSquare,
-  Trophy,
-  Archive,
-  CalendarDays,
-  ChevronRight,
+  Columns3,
+  List,
+  Download,
   ArrowUpDown,
+  CalendarCheck,
   BriefcaseBusiness,
+  Archive,
 } from "lucide-react";
-import { stages } from "../shared";
+import { localDay, stages, limits } from "../shared";
+import { Board, Job, Agenda } from "./Jobs";
+import Landscape from "./Landscape";
 import Editor from "./Editor";
 import { request } from "./api";
+import "@fontsource-variable/dm-sans/index.css";
+import "@fontsource-variable/newsreader/index.css";
 import "./style.css";
 
-const icons = [Bookmark, Send, MessagesSquare, Trophy, Archive];
-function FollowUp({ date }) {
-  if (!date) return <>—</>;
-  const day = new Date(date + "T00:00:00");
-  const late = day < new Date().setHours(0, 0, 0, 0);
-  return (
-    <span className={late ? "danger" : ""}>
-      <CalendarDays />
-      {day.toLocaleDateString("en-GB", {
-        day: "numeric",
-        month: "short",
-        ...(day.getFullYear() !== new Date().getFullYear()
-          ? { year: "numeric" }
-          : {}),
-      })}
-      {late ? " · overdue" : ""}
-    </span>
-  );
+function download(jobs) {
+  const keys = [...Object.keys(limits), "stage", "date"];
+  function cell(value) {
+    const text = String(value ?? "");
+    return (
+      '"' +
+      (/^[\s]*[+=@-]/.test(text) ? "'" : "") +
+      text.replaceAll('"', '""') +
+      '"'
+    );
+  }
+  const csv = [
+    keys.join(","),
+    ...jobs.map((j) => keys.map((k) => cell(j[k])).join(",")),
+  ].join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv" }));
+  a.download = "shortlist-" + localDay() + ".csv";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 function App() {
   const [jobs, setJobs] = useState(null);
   const [error, setError] = useState("");
-  const [stage, setStage] = useState("");
-  const [query, setQuery] = useState("");
-  const [sort, setSort] = useState("Newest first");
+  const [view, setView] = useState("Pipeline");
+  const [board, toggle] = useState(localStorage.layout !== "list");
+  const [query, search] = useState("");
+  const [stage, filter] = useState("");
+  const [sort, order] = useState("Newest first");
   const [editing, edit] = useState(null);
+  const [busy, wait] = useState(false);
   function load() {
     setError("");
     request()
@@ -61,157 +67,219 @@ function App() {
             <button onClick={load}>Retry</button>
           </p>
         ) : (
-          "Loading applications…"
+          "Loading…"
         )}
       </main>
     );
-  function reset() {
-    setStage("");
-    setQuery("");
-    setSort("Newest first");
+  const active = jobs.filter((j) => j.stage !== "Closed");
+  const due = active.filter((j) => j.date && j.date <= localDay()).length;
+  const agenda = view === "Follow-ups",
+    pipeline = view === "Pipeline",
+    grid = pipeline && board;
+  function reset(next = view) {
+    search("");
+    filter("");
+    setView(next);
   }
   function change(result, id) {
-    setJobs(
+    setJobs((old) =>
       id
-        ? jobs.map((j) => (j._id === id ? result : j)).filter(Boolean)
-        : [result, ...jobs],
+        ? old.map((j) => (j._id === id ? result : j)).filter(Boolean)
+        : [result, ...old],
     );
-    if (result) reset();
     edit(null);
+    if (result)
+      reset(
+        result.stage === "Closed"
+          ? "Archive"
+          : agenda && result.date
+            ? "Follow-ups"
+            : "Pipeline",
+      );
+  }
+  async function update(job, patch) {
+    if (busy) return;
+    wait(true);
+    setError("");
+    try {
+      const updated = await request("PUT", job._id, {
+        ...Object.fromEntries(Object.keys(limits).map((k) => [k, job[k]])),
+        date: job.date,
+        stage: job.stage,
+        version: job.version ?? 0,
+        ...patch,
+      });
+      setJobs((old) => old.map((j) => (j._id === job._id ? updated : j)));
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      wait(false);
+    }
   }
   const shown = jobs.filter(
     (j) =>
+      (pipeline
+        ? j.stage !== "Closed"
+        : agenda
+          ? j.date && j.stage !== "Closed"
+          : j.stage === "Closed") &&
       (!stage || j.stage === stage) &&
-      [j.company, j.role, j.location]
+      Object.keys(limits)
+        .map((k) => j[k])
         .join(" ")
         .toLowerCase()
         .includes(query.trim().toLowerCase()),
   );
-  if (sort === "Follow-up")
+  if (agenda || sort === "Follow-up")
     shown.sort((a, b) => (a.date || "z").localeCompare(b.date || "z"));
-  if (sort === "Company")
+  else if (sort === "Company")
     shown.sort((a, b) => a.company.localeCompare(b.company));
+  const props = { jobs: shown, edit, update };
   return (
     <>
       <header>
-        <div className="row">
-          <strong>
-            <Layers />
+        <div className="wrap row">
+          <strong className="brand">
+            <svg viewBox="0 0 36 36">
+              <path d="M2 10L19 2 34 8 17 16Z M2 19L17 25 34 17V12L17 20 2 14Z M2 28L17 34 34 26V21L17 29 2 23Z" />
+            </svg>
             Shortlist
           </strong>
-          <span>
-            <BriefcaseBusiness />
-            Personal workspace
-          </span>
+          <nav>
+            {[
+              ["Pipeline", BriefcaseBusiness],
+              ["Follow-ups", CalendarCheck],
+              ["Archive", Archive],
+            ].map(([name, Icon]) => (
+              <button
+                key={name}
+                aria-pressed={view === name}
+                onClick={() => reset(name)}
+              >
+                <Icon />
+                {name}
+                {name === "Follow-ups" && due > 0 && <sub>{due}</sub>}
+              </button>
+            ))}
+          </nav>
+          <button className="export" onClick={() => download(jobs)}>
+            <Download />
+            Export CSV
+          </button>
         </div>
       </header>
-      <main>
-        <div className="row">
-          <h1>Applications</h1>
+      <div className="hero">
+        <Landscape />
+        <div className="wrap">
+          <h1>{pipeline ? "Job pipeline" : view}</h1>
+          <p>
+            {active.length} active applications <span>·</span> {due} follow-ups
+            due
+          </p>
+        </div>
+      </div>
+      <main className="wrap">
+        <div className="tools">
+          {pipeline && (
+            <div className="switch">
+              {[
+                ["Board", Columns3],
+                ["List", List],
+              ].map(([name, Icon], i) => (
+                <button
+                  key={name}
+                  aria-pressed={board === !i}
+                  onClick={() => {
+                    toggle(!i);
+                    localStorage.layout = i ? "list" : "board";
+                    filter("");
+                  }}
+                >
+                  <Icon />
+                  {name}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="search">
+            <Search />
+            <input
+              type="search"
+              placeholder="Search applications"
+              aria-label="Search applications"
+              value={query}
+              onChange={(e) => search(e.target.value)}
+            />
+          </div>
+          {pipeline && !grid && (
+            <select
+              aria-label="Stage filter"
+              value={stage}
+              onChange={(e) => filter(e.target.value)}
+            >
+              <option value="">All stages</option>
+              {stages.slice(0, 4).map((s) => (
+                <option key={s}>{s}</option>
+              ))}
+            </select>
+          )}
+          {!agenda && (
+            <div className="sort">
+              <ArrowUpDown />
+              <select
+                aria-label="Sort by"
+                value={sort}
+                onChange={(e) => order(e.target.value)}
+              >
+                {["Newest first", "Follow-up", "Company"].map((s) => (
+                  <option key={s}>{s}</option>
+                ))}
+              </select>
+            </div>
+          )}
           <button
             className="primary"
-            onClick={() => edit({ stage: stage || "Saved" })}
+            onClick={() =>
+              edit({ stage: stage || "Saved", date: agenda ? localDay() : "" })
+            }
           >
             <Plus />
             Add application
           </button>
         </div>
-        <div className="stats">
-          {stages.map((s, i) => {
-            const Icon = icons[i];
-            return (
-              <button
-                key={s}
-                className={s}
-                aria-pressed={stage === s}
-                onClick={() => setStage(stage === s ? "" : s)}
-              >
-                <i>
-                  <Icon />
-                </i>
-                <div>
-                  {s}
-                  <b>{jobs.filter((j) => j.stage === s).length}</b>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-        <article>
-          <div className="row toolbar">
-            <h2>
-              {stage || "All applications"} <small>{shown.length}</small>
-            </h2>
-            <div className="tools">
-              <span>
-                <Search />
-                <input
-                  type="search"
-                  aria-label="Search applications"
-                  placeholder="Search roles or companies"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                />
-              </span>
-              <span>
-                <ArrowUpDown />
-                <select
-                  aria-label="Sort by"
-                  value={sort}
-                  onChange={(e) => setSort(e.target.value)}
-                >
-                  {["Newest first", "Follow-up", "Company"].map((s) => (
-                    <option key={s}>{s}</option>
-                  ))}
-                </select>
-              </span>
-            </div>
-          </div>
-          <div className="grid headings">
-            <div>Company & role</div>
-            <div>Location</div>
-            <div>Stage</div>
-            <div>Follow-up</div>
-          </div>
-          {shown.map((j) => (
-            <button key={j._id} onClick={() => edit(j)} className="grid item">
-              <span>
-                <i
-                  style={{
-                    background:
-                      "hsl(" + j.company.charCodeAt(0) * 47 + " 49% 34%)",
-                  }}
-                >
-                  {j.company[0].toUpperCase()}
-                </i>
-                <div>
-                  <strong>{j.company}</strong>
-                  {j.role}
-                </div>
-              </span>
-              <div>{j.location || "—"}</div>
-              <span className={"pill " + j.stage}>{j.stage}</span>
-              <div>
-                <FollowUp date={j.date} />
-              </div>
-              <ChevronRight />
-            </button>
-          ))}
-          {!shown.length && (
-            <center>
-              {jobs.length ? (
+        {error && (
+          <p role="alert">
+            {error}
+            <button onClick={load}>Reload</button>
+          </p>
+        )}
+        <div inert={busy}>
+          {!shown.length ? (
+            <div className="empty">
+              {query || stage ? (
                 <>
-                  No matches.<button onClick={reset}>Clear filters</button>
+                  No matches.
+                  <button onClick={() => reset()}>Clear filters</button>
                 </>
+              ) : agenda ? (
+                "No scheduled follow-ups."
+              ) : pipeline ? (
+                "Add your first application to begin."
               ) : (
-                "Add your first application to start tracking follow-ups."
+                "Closed applications will appear here."
               )}
-            </center>
+            </div>
+          ) : grid ? (
+            <Board {...props} />
+          ) : agenda ? (
+            <Agenda {...props} />
+          ) : (
+            shown.map((job) => <Job key={job._id} {...{ job, edit }} />)
           )}
-        </article>
+        </div>
       </main>
       {editing && (
-        <Editor job={editing} onChange={change} onClose={() => edit(null)} />
+        <Editor job={editing} onClose={() => edit(null)} onChange={change} />
       )}
     </>
   );

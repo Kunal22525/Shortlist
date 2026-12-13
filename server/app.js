@@ -26,16 +26,35 @@ export function createApp(jobs) {
     next();
   }
   app.post(route, parseJob, async (req, res) => {
+    req.job.history = [{ stage: req.job.stage, at: new Date() }];
+    req.job.version = 1;
     const { insertedId } = await jobs.insertOne(req.job);
     res.status(201).json({ ...req.job, _id: insertedId });
   });
   app.put(route + "/:id", parseJob, async (req, res, next) => {
+    const previous = await jobs.findOne(req.filter);
+    if (!previous) return next();
+    const conflict = () =>
+      res
+        .status(409)
+        .json({
+          error:
+            "This application changed in another tab. Reload before editing.",
+        });
+    if (
+      req.body.version !== undefined &&
+      req.body.version !== (previous.version ?? 0)
+    )
+      return conflict();
+    const update = { $set: req.job, $inc: { version: 1 } };
+    if (previous.stage !== req.job.stage)
+      update.$push = { history: { stage: req.job.stage, at: new Date() } };
     const job = await jobs.findOneAndUpdate(
-      req.filter,
-      { $set: req.job },
+      { ...req.filter, version: previous.version ?? { $exists: false } },
+      update,
       { returnDocument: "after" },
     );
-    if (!job) return next();
+    if (!job) return conflict();
     res.json(job);
   });
   app.delete(route + "/:id", async (req, res, next) => {
