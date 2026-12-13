@@ -36,6 +36,40 @@ await fixture(async (url, jobs) => {
       .filter({ hasText: "Figma" })
       .dragTo(page.locator("section.Applied"));
     await page.locator(".Applied .item").filter({ hasText: "Figma" }).waitFor();
+
+    const figma = page.locator(".item").filter({ hasText: "Figma" });
+    const figmaActions = figma.getByRole("button", {
+      name: "Actions for Figma",
+    });
+    await figmaActions.click();
+    await figma.getByRole("menu", { name: "Actions for Figma" }).waitFor();
+    await figma.getByRole("menuitem", { name: "Edit application" }).focus();
+    await figma.getByRole("menu").press("ArrowDown");
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.textContent?.trim()),
+      "Saved",
+    );
+    await page.keyboard.press("Escape");
+    await figmaActions.waitFor();
+    assert.equal(
+      await figmaActions.evaluate(
+        (button) => button === document.activeElement,
+      ),
+      true,
+    );
+
+    await figmaActions.click();
+    await page.getByRole("heading", { level: 1 }).click();
+    await figma.getByRole("menu").waitFor({ state: "hidden" });
+
+    await figmaActions.click();
+    await figma.getByRole("menuitem", { name: "Interview" }).click();
+    await page
+      .locator(".Interview .item")
+      .filter({ hasText: "Figma" })
+      .waitFor();
+
+    await page.waitForSelector(".Interview .more:focus");
     await button(/Follow-ups/).click();
     assert.ok(
       await page
@@ -54,7 +88,22 @@ await fixture(async (url, jobs) => {
       .locator(".agenda")
       .filter({ hasText: "Stripe" })
       .waitFor({ state: "hidden" });
+
+    await button("Pipeline").click();
+    const archiveFigma = page.locator(".item").filter({ hasText: "Figma" });
+    await archiveFigma
+      .getByRole("button", { name: "Actions for Figma" })
+      .click();
+    await archiveFigma
+      .getByRole("menuitem", { name: "Archive application" })
+      .click();
+    await archiveFigma.waitFor({ state: "hidden" });
+
+    await page.waitForSelector(".more:focus");
     await button("Archive").click();
+    await figmaActions.click();
+    await figma.getByRole("menuitem", { name: "Applied" }).press("Enter");
+    await figma.waitFor({ state: "hidden" });
     await page.getByText("Dropbox").waitFor();
     const file = page.waitForEvent("download");
     await button("Export CSV").click();
@@ -62,6 +111,24 @@ await fixture(async (url, jobs) => {
     await button("Pipeline").click();
     await button("List").click();
     await page.setViewportSize({ width: 390, height: 900 });
+    await figmaActions.click();
+    await figma.getByRole("menuitem", { name: "Interview" }).click();
+    await figma.locator(".status.Interview").waitFor();
+    await page.reload();
+    await figma.locator(".status.Interview").waitFor();
+    const mobileAirbnb = page.locator(".item").filter({ hasText: "Airbnb" });
+    await mobileAirbnb
+      .getByRole("button", { name: "Actions for Airbnb" })
+      .click();
+    await mobileAirbnb
+      .getByRole("menu", { name: "Actions for Airbnb" })
+      .waitFor();
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+    await page.keyboard.press("Escape");
     const sort = page.getByLabel("Sort by");
     await sort.selectOption("Company");
     await page.locator(".item").first().getByText("Airbnb").waitFor();

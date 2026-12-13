@@ -7,6 +7,7 @@ export default function Editor({ job, onClose, onChange }) {
   const dialog = useRef(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [operation, setOperation] = useState("Saving…");
   useEffect(() => {
     dialog.current.showModal();
   }, []);
@@ -17,6 +18,8 @@ export default function Editor({ job, onClose, onChange }) {
     const data = Object.fromEntries(new FormData(event.currentTarget));
     data.version = job.version ?? 0;
     if (!remove && validate(data)) return setError(validate(data));
+    setOperation(remove ? "Deleting…" : "Saving…");
+    setError("");
     setBusy(true);
     try {
       const payload = remove ? { version: job.version ?? 0 } : data;
@@ -35,9 +38,10 @@ export default function Editor({ job, onClose, onChange }) {
     <dialog
       ref={dialog}
       aria-labelledby="title"
+      aria-busy={busy}
       onCancel={(e) => (busy ? e.preventDefault() : onClose())}
     >
-      <form onSubmit={submit}>
+      <form onSubmit={submit} aria-busy={busy}>
         <div className="row">
           <h2 id="title">{job._id ? "Edit" : "Add"} application</h2>
           <button
@@ -149,7 +153,7 @@ export default function Editor({ job, onClose, onChange }) {
         {error && <p role="alert">{error}</p>}
         <div className="row">
           <button className="primary" disabled={busy}>
-            {busy ? "Saving…" : "Save application"}
+            {busy ? operation : "Save application"}
           </button>
           {job._id && (
             <button

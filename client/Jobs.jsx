@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   CalendarDays,
   Plus,
@@ -21,6 +21,7 @@ import {
   siAsana,
 } from "simple-icons";
 import { localDay, stages } from "../shared";
+
 const logos = [
   siFigma,
   siLinear,
@@ -35,6 +36,7 @@ const logos = [
   siRaycast,
   siAsana,
 ];
+
 function Logo({ company }) {
   const logo = logos.find(
     (l) => l.title.toLowerCase() === company.toLowerCase(),
@@ -53,6 +55,7 @@ function Logo({ company }) {
     </i>
   );
 }
+
 function Due({ date }) {
   if (!date)
     return (
@@ -80,35 +83,164 @@ function Due({ date }) {
     </small>
   );
 }
-export function Job({ job, edit, board = false }) {
+
+function JobMenu({ job, edit, update, busy }) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef(null);
+  const menu = useRef(null);
+  const menuId = "actions-" + job._id;
+
+  function close(restore = false) {
+    setOpen(false);
+    if (restore) trigger.current?.focus();
+  }
+
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event) => {
+      if (
+        !menu.current?.contains(event.target) &&
+        !trigger.current?.contains(event.target)
+      )
+        close();
+    };
+    document.addEventListener("pointerdown", outside);
+    menu.current?.querySelector("[role='menuitem']")?.focus();
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [open]);
+
+  function navigate(event) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      close(true);
+      return;
+    }
+    const items = [
+      ...menu.current.querySelectorAll("[role='menuitem']:not([disabled])"),
+    ];
+    const index = items.indexOf(document.activeElement);
+    let next;
+    if (event.key === "ArrowDown") next = (index + 1) % items.length;
+    if (event.key === "ArrowUp")
+      next = (index - 1 + items.length) % items.length;
+    if (event.key === "Home") next = 0;
+    if (event.key === "End") next = items.length - 1;
+    if (next !== undefined) {
+      event.preventDefault();
+      items[next]?.focus();
+    }
+  }
+
   return (
-    <button
+    <div
+      className="action-menu"
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) close();
+      }}
+    >
+      <button
+        ref={trigger}
+        type="button"
+        className="more"
+        aria-label={"Actions for " + job.company}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={menuId}
+        disabled={busy}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <MoreHorizontal />
+      </button>
+      {open && (
+        <div
+          ref={menu}
+          id={menuId}
+          className="action-popover"
+          role="menu"
+          aria-label={"Actions for " + job.company}
+          onKeyDown={navigate}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              close();
+              edit(job);
+            }}
+          >
+            Edit application
+          </button>
+          <span className="menu-label" role="presentation">
+            Move to another stage
+          </span>
+          {stages
+            .filter((stage) => stage !== job.stage && stage !== "Closed")
+            .map((stage) => (
+              <button
+                key={stage}
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  close();
+                  update(job, { stage });
+                }}
+              >
+                {stage}
+              </button>
+            ))}
+          {job.stage !== "Closed" && (
+            <button
+              type="button"
+              role="menuitem"
+              className="archive-action"
+              onClick={() => {
+                close();
+                update(job, { stage: "Closed" });
+              }}
+            >
+              Archive application
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function Job({ job, edit, update, board = false, busy = false }) {
+  return (
+    <div
       className="item"
       draggable={board}
       onDragStart={(e) => e.dataTransfer.setData("text/plain", job._id)}
-      onClick={() => edit(job)}
     >
-      <span className="identity">
-        <Logo company={job.company} />
-        <span>
-          <strong>{job.company}</strong>
-          <em>{job.location || "Location open"}</em>
+      <button
+        type="button"
+        className="item-edit"
+        aria-label={"Edit " + job.company + " " + job.role}
+        onClick={() => edit(job)}
+        disabled={busy}
+      >
+        <span className="identity">
+          <Logo company={job.company} />
+          <span>
+            <strong>{job.company}</strong>
+            <em>{job.location || "Location open"}</em>
+          </span>
         </span>
-      </span>
-      <b>{job.role}</b>
-      {board ? (
-        <MoreHorizontal className="more" />
-      ) : (
-        <span className={job.stage + " status"}>{job.stage}</span>
-      )}
-      <span className="bottom">
-        <Due date={job.date} />
-        {job.task && <em>{job.task}</em>}
-      </span>
-    </button>
+        <b>{job.role}</b>
+        {!board && <span className={job.stage + " status"}>{job.stage}</span>}
+        <span className="bottom">
+          <Due date={job.date} />
+          {job.task && <em>{job.task}</em>}
+        </span>
+      </button>
+      <JobMenu {...{ job, edit, update, busy }} />
+    </div>
   );
 }
-export function Board({ jobs, edit, update }) {
+
+export function Board({ jobs, edit, update, busy }) {
   return (
     <div className="board">
       {stages.slice(0, 4).map((stage) => {
@@ -146,7 +278,7 @@ export function Board({ jobs, edit, update }) {
               </button>
             </div>
             {group.map((job) => (
-              <Job key={job._id} {...{ job, edit }} board />
+              <Job key={job._id} {...{ job, edit, update, busy }} board />
             ))}
             {!group.length && (
               <button className="blank" onClick={() => edit({ stage })}>
@@ -159,7 +291,8 @@ export function Board({ jobs, edit, update }) {
     </div>
   );
 }
-export function Agenda({ jobs, edit, update }) {
+
+export function Agenda({ jobs, edit, update, busy }) {
   return ["Overdue", "Today", "Upcoming"].map((title, i) => {
     const group = jobs.filter(
       (j) => Math.sign(j.date.localeCompare(localDay())) === i - 1,
@@ -171,7 +304,7 @@ export function Agenda({ jobs, edit, update }) {
         </h3>
         {group.map((job) => (
           <div key={job._id} className="agenda">
-            <Job {...{ job, edit }} />
+            <Job {...{ job, edit, update, busy }} />
             <div className="row">
               {job.date <= localDay() && (
                 <button onClick={() => update(job, { date: localDay(1) })}>

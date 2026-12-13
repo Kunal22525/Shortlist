@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Plus,
@@ -51,6 +51,19 @@ function App() {
   const [sort, order] = useState("Newest first");
   const [editing, edit] = useState(null);
   const [busy, wait] = useState(false);
+  const focusAfterUpdate = useRef(null);
+  useEffect(() => {
+    if (busy || !focusAfterUpdate.current) return;
+    const id = focusAfterUpdate.current;
+    focusAfterUpdate.current = null;
+    if (document.activeElement === document.body) {
+      const target =
+        document.querySelector('[aria-controls="actions-' + id + '"]') ??
+        document.querySelector(".more") ??
+        document.querySelector("main .primary");
+      target?.focus();
+    }
+  }, [busy]);
   function load() {
     setError("");
     request()
@@ -97,8 +110,11 @@ function App() {
             : "Pipeline",
       );
   }
+
   async function update(job, patch) {
     if (busy) return;
+    if (document.activeElement.closest('[role="menu"]'))
+      focusAfterUpdate.current = job._id;
     wait(true);
     setError("");
     try {
@@ -134,7 +150,7 @@ function App() {
     shown.sort((a, b) => (a.date || "z").localeCompare(b.date || "z"));
   else if (sort === "Company")
     shown.sort((a, b) => a.company.localeCompare(b.company));
-  const props = { jobs: shown, edit, update };
+  const props = { jobs: shown, edit, update, busy };
   return (
     <>
       <header>
@@ -253,7 +269,13 @@ function App() {
             <button onClick={load}>Reload</button>
           </p>
         )}
-        <div inert={busy}>
+
+        {busy && (
+          <p className="updating-status" role="status">
+            Updating application…
+          </p>
+        )}
+        <div inert={busy} aria-busy={busy}>
           {!shown.length ? (
             <div className="empty">
               {query || stage ? (
@@ -274,7 +296,9 @@ function App() {
           ) : agenda ? (
             <Agenda {...props} />
           ) : (
-            shown.map((job) => <Job key={job._id} {...{ job, edit }} />)
+            shown.map((job) => (
+              <Job key={job._id} {...{ job, edit, update, busy }} />
+            ))
           )}
         </div>
       </main>

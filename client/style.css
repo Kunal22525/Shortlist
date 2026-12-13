@@ -277,20 +277,106 @@ h3 {
   overflow-wrap: anywhere;
 }
 .item {
+  position: relative;
+  padding: 0;
+}
+.item-edit {
+  width: 100%;
+  padding: 17px;
+  text-align: left;
+  border-radius: 12px;
   display: grid;
   grid-template-columns: 27% 26% 16% 1fr;
   gap: 0;
   transition: box-shadow 0.15s;
 }
+.item-edit:hover {
+  background: white;
+}
+.item-edit:disabled,
+.more:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
 .board .item {
   display: block;
   position: relative;
   cursor: grab;
+  padding: 17px;
 }
-.item:hover {
+.board .item-edit {
+  display: block;
+  padding: 0;
+}
+.item:hover,
+.item:focus-within {
   border-color: #9bad9e;
   background: white;
   box-shadow: 0 3px 9px #1b331817;
+}
+.action-menu {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  z-index: 5;
+}
+.more {
+  position: static;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 8px;
+  color: #718076;
+}
+.more svg {
+  width: 20px;
+  height: 20px;
+}
+.action-popover {
+  position: absolute;
+  right: 0;
+  top: 42px;
+  width: 210px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: white;
+  box-shadow: 0 8px 24px #1b331826;
+  text-align: left;
+}
+.action-popover button {
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  text-align: left;
+  padding: 9px 10px;
+  font-size: 13px;
+}
+.action-popover button:hover,
+.action-popover button:focus-visible {
+  background: #e6ede6;
+  color: var(--green);
+}
+.menu-label {
+  display: block;
+  padding: 8px 10px 4px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+.archive-action {
+  color: #ae3b29;
+  border-top: 1px solid #efefe9;
+  margin-top: 4px;
+  border-radius: 0 0 7px 7px;
+}
+.updating-status {
+  margin: 0 0 10px;
+  color: var(--green);
+  font-weight: 600;
 }
 .identity {
   gap: 11px;
@@ -331,13 +417,6 @@ small {
 }
 small svg {
   width: 14px;
-}
-.more {
-  position: absolute;
-  right: 16px;
-  top: 20px;
-  color: #718076;
-  width: 20px;
 }
 b {
   display: block;
@@ -540,7 +619,10 @@ form .primary {
   .item {
     padding: 14px;
   }
-  .item:not(.board .item) {
+  .item-edit {
+    padding: 14px;
+  }
+  .item:not(.board .item) .item-edit {
     display: flex;
     align-items: start;
     flex-direction: column;
