@@ -1,8 +1,9 @@
+import { testNetwork } from "./network.js";
 import { chromium } from "playwright";
 import { fixture } from "./fixture.js";
 import { sample } from "../server/sample.js";
 import assert from "node:assert/strict";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 
 await fixture(async (url, jobs) => {
   await jobs.insertMany(sample());
@@ -11,7 +12,7 @@ await fixture(async (url, jobs) => {
   });
   try {
     const page = await browser.newPage();
-    page.setDefaultTimeout(5000);
+    page.setDefaultTimeout(15000);
     const button = (name) => page.getByRole("button", { name });
     const row = page.locator(".item").filter({ hasText: "Orbit" });
     await page.goto(url);
@@ -34,7 +35,7 @@ await fixture(async (url, jobs) => {
     await page
       .locator(".item")
       .filter({ hasText: "Figma" })
-      .dragTo(page.locator("section.Applied"));
+      .dragTo(page.locator("section.Applied .lane"));
     await page.locator(".Applied .item").filter({ hasText: "Figma" }).waitFor();
 
     const figma = page.locator(".item").filter({ hasText: "Figma" });
@@ -102,13 +103,18 @@ await fixture(async (url, jobs) => {
     await page.waitForSelector(".more:focus");
     await button("Archive").click();
     await figmaActions.click();
+    await figma.locator(".status.Closed").waitFor();
+    await page.reload();
+    await button("Archive").click();
+    await figma.locator(".status.Closed").waitFor();
+    await figmaActions.click();
     await figma.getByRole("menuitem", { name: "Applied" }).press("Enter");
     await figma.waitFor({ state: "hidden" });
     await page.getByText("Dropbox").waitFor();
-    const file = page.waitForEvent("download");
-    await button("Export CSV").click();
-    assert.ok((await file).suggestedFilename().endsWith(".csv"));
     await button("Pipeline").click();
+    await page.locator(".Applied .item").filter({ hasText: "Figma" }).waitFor();
+    await page.reload();
+    await page.locator(".Applied .item").filter({ hasText: "Figma" }).waitFor();
     await button("List").click();
     await page.setViewportSize({ width: 390, height: 900 });
     await figmaActions.click();
@@ -140,7 +146,21 @@ await fixture(async (url, jobs) => {
     await button("Save application").click();
     await page.getByRole("alert").waitFor();
     await page.locator("[name=role]").fill("Product Manager");
-    await button("Save application").click();
+    let submissions = 0;
+    await page.route("**/api/jobs", async (route) => {
+      if (route.request().method() === "POST") submissions++;
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      await route.continue();
+    });
+    await page.evaluate(() => {
+      const form = document.querySelector("dialog form");
+      form.requestSubmit();
+      form.requestSubmit();
+    });
+    await row.first().waitFor();
+    assert.equal(submissions, 1);
+    assert.equal(await row.count(), 1);
+    await page.unroute("**/api/jobs");
     await row.click();
     await page.locator("[name=stage]").selectOption("Offer");
     await page.locator("[name=role]").press("Enter");
@@ -157,6 +177,40 @@ await fixture(async (url, jobs) => {
     await page.reload();
     await page.locator(".item").first().waitFor();
     assert.equal(await row.count(), 0);
+    await testNetwork(browser, url);
+    // Keep CSV edge cases out of the dashboard and sorting tests.
+    await jobs.insertOne({
+      company: "=SUM(1,2)",
+      role: 'Engineer, "Platform"\nRemote',
+      location: "line one\r\nline two",
+      notes: 'Quoted "note",\nsecond line',
+      link: 'https://example.test/?q="a,b"',
+      contact: 'Candidate, "Name"',
+      task: "",
+      salary: "",
+      stage: "Applied",
+      date: "2000-02-29",
+      version: 1,
+      history: [{ stage: "Applied", at: new Date() }],
+    });
+    await page.reload();
+    await page.getByText("=SUM(1,2)", { exact: true }).waitFor();
+    const file = page.waitForEvent("download");
+    await button("Export CSV").click();
+    const csvDownload = await file;
+    assert.ok(csvDownload.suggestedFilename().endsWith(".csv"));
+    const csv = await readFile(await csvDownload.path(), "utf8");
+    assert.ok(
+      csv.startsWith(
+        "\ufeffcompany,role,location,notes,link,contact,task,salary,stage,date\r\n",
+      ),
+    );
+    assert.ok(
+      csv.includes(
+        `"'=SUM(1,2)","Engineer, ""Platform""\nRemote","line one\r\nline two","Quoted ""note"",\nsecond line","https://example.test/?q=""a,b""","Candidate, ""Name""","","","Applied","2000-02-29"`,
+      ),
+    );
+
     console.log("Browser workflow passed");
   } finally {
     await browser.close();

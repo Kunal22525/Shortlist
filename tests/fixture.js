@@ -14,8 +14,18 @@ export async function fixture(run) {
     await once(server, "listening");
     await run("http://127.0.0.1:" + server.address().port, jobs);
   } finally {
-    server?.close();
-    await client.close();
-    await db.stop();
+    try {
+      if (server) {
+        await new Promise((resolve, reject) =>
+          server.close((error) => (error ? reject(error) : resolve())),
+        );
+      }
+    } finally {
+      try {
+        await client.close();
+      } finally {
+        await db.stop();
+      }
+    }
   }
 }

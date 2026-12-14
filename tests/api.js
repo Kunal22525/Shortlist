@@ -32,6 +32,10 @@ test("Jobs HTTP API", () =>
       { company: {} },
       { stage: "Other" },
       { date: "2027-02-29" },
+      { date: "1900-02-29" },
+      { date: "2028-04-31" },
+      { date: "2028-13-01" },
+      { date: "0000-01-01" },
       { notes: "a".repeat(2001) },
     ])
       await send("POST", 422, { ...job, ...invalid });
@@ -82,6 +86,75 @@ test("Jobs HTTP API", () =>
     });
     await send("DELETE", 204, { version: 0 }, "/" + legacy.insertedId);
     assert.equal(await jobs.countDocuments(), 0);
+  }));
+
+test("calendar dates and stage history remain consistent", () =>
+  fixture(async (url, jobs) => {
+    async function send(method, status, data, path = "") {
+      const res = await fetch(url + "/api/jobs" + path, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+      assert.equal(res.status, status);
+      return status === 204 ? undefined : res.json();
+    }
+
+    const saved = await send("POST", 201, {
+      company: "Calendar",
+      role: "Planner",
+      stage: "Applied",
+      date: "2000-02-29",
+    });
+    assert.equal(saved.date, "2000-02-29");
+    assert.deepEqual(
+      saved.history.map((entry) => entry.stage),
+      ["Applied"],
+    );
+
+    const unchanged = await send(
+      "PUT",
+      200,
+      {
+        company: "Calendar",
+        role: "Planner",
+        stage: "Applied",
+        date: "2000-02-29",
+        notes: "Updated without a stage change",
+        version: 1,
+      },
+      "/" + saved._id,
+    );
+    assert.deepEqual(
+      unchanged.history.map((entry) => entry.stage),
+      ["Applied"],
+    );
+    assert.equal(unchanged.version, 2);
+
+    const transitioned = await send(
+      "PUT",
+      200,
+      {
+        company: "Calendar",
+        role: "Planner",
+        stage: "Offer",
+        date: "2000-02-29",
+        notes: "Updated without losing history",
+        version: 2,
+      },
+      "/" + saved._id,
+    );
+    assert.deepEqual(
+      transitioned.history.map((entry) => entry.stage),
+      ["Applied", "Offer"],
+    );
+    assert.ok(
+      transitioned.history.every((entry) =>
+        Number.isFinite(Date.parse(entry.at)),
+      ),
+    );
+    assert.equal(transitioned.version, 3);
+    assert.equal(await jobs.countDocuments(), 1);
   }));
 
 test("HTTP 500 and 503 error responses", async () => {

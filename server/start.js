@@ -9,6 +9,22 @@ let client;
 let server;
 let closing = false;
 
+async function cleanup() {
+  try {
+    if (server?.listening) {
+      await new Promise((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+    }
+  } finally {
+    try {
+      await client?.close();
+    } finally {
+      await temp?.stop();
+    }
+  }
+}
+
 try {
   temp = demo
     ? await (
@@ -34,13 +50,7 @@ try {
   async function close() {
     if (closing) return;
     closing = true;
-    if (server?.listening) {
-      await new Promise((resolve, reject) => {
-        server.close((error) => (error ? reject(error) : resolve()));
-      });
-    }
-    await client?.close();
-    await temp?.stop();
+    await cleanup();
   }
 
   process.once("SIGINT", () => {
@@ -63,10 +73,10 @@ try {
     console.error("Unable to connect to MongoDB.");
   else
     console.error("Unable to start Shortlist.", error?.name);
-  if (server?.listening) {
-    await new Promise((resolve) => server.close(() => resolve()));
+  try {
+    await cleanup();
+  } catch (cleanupError) {
+    console.error("Startup cleanup error", cleanupError?.name);
   }
-  await client?.close();
-  await temp?.stop();
   process.exitCode = 1;
 }

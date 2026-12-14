@@ -5,6 +5,7 @@ import { request } from "./api";
 
 export default function Editor({ job, onClose, onChange }) {
   const dialog = useRef(null);
+  const submitting = useRef(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [operation, setOperation] = useState("Saving…");
@@ -13,11 +14,13 @@ export default function Editor({ job, onClose, onChange }) {
   }, []);
   async function submit(event) {
     event.preventDefault();
+    if (submitting.current) return;
     const remove = event.nativeEvent.submitter?.value === "delete";
     if (remove && !confirm("Delete this application permanently?")) return;
     const data = Object.fromEntries(new FormData(event.currentTarget));
     data.version = job.version ?? 0;
     if (!remove && validate(data)) return setError(validate(data));
+    submitting.current = true;
     setOperation(remove ? "Deleting…" : "Saving…");
     setError("");
     setBusy(true);
@@ -31,6 +34,7 @@ export default function Editor({ job, onClose, onChange }) {
       onChange(result, job._id);
     } catch (e) {
       setError(e.message);
+      submitting.current = false;
       setBusy(false);
     }
   }

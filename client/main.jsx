@@ -51,6 +51,8 @@ function App() {
   const [sort, order] = useState("Newest first");
   const [editing, edit] = useState(null);
   const [busy, wait] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const loadController = useRef(null);
   const focusAfterUpdate = useRef(null);
   useEffect(() => {
     if (busy || !focusAfterUpdate.current) return;
@@ -64,23 +66,47 @@ function App() {
       target?.focus();
     }
   }, [busy]);
-  function load() {
+  async function load() {
+    loadController.current?.abort();
+    const controller = new AbortController();
+    loadController.current = controller;
     setError("");
-    request()
-      .then(setJobs)
-      .catch((e) => setError(e.message));
+    setLoading(true);
+    try {
+      const result = await request("GET", "", undefined, {
+        signal: controller.signal,
+      });
+      if (!controller.signal.aborted) setJobs(result);
+    } catch (e) {
+      if (e.kind !== "aborted" && !controller.signal.aborted)
+        setError(e.message);
+    } finally {
+      if (loadController.current === controller) {
+        loadController.current = null;
+        setLoading(false);
+      }
+    }
   }
-  useEffect(load, []);
+  useEffect(() => {
+    load();
+    return () => {
+      const controller = loadController.current;
+      loadController.current = null;
+      controller?.abort();
+    };
+  }, []);
   if (!jobs)
     return (
-      <main>
+      <main aria-busy={loading}>
         {error ? (
           <p role="alert">
             {error}
-            <button onClick={load}>Retry</button>
+            <button onClick={load} disabled={loading}>
+              Retry
+            </button>
           </p>
         ) : (
-          "Loading…"
+          loading ? "Loading…" : "Unable to load applications."
         )}
       </main>
     );
@@ -266,7 +292,14 @@ function App() {
         {error && (
           <p role="alert">
             {error}
-            <button onClick={load}>Reload</button>
+            <button onClick={load} disabled={loading}>
+              {loading ? "Reloading…" : "Reload"}
+            </button>
+          </p>
+        )}
+        {loading && (
+          <p className="updating-status" role="status" aria-busy="true">
+            Reloading applications…
           </p>
         )}
 
